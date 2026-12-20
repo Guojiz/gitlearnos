@@ -269,6 +269,7 @@ test('dueReview reads English and Chinese template dates only in review context'
   const markers = [
     '- 日期或下次接手：', '- 下次检查日期：', '下次复习：', 'Next-check: ', 'Next-review: ',
     'Review date: ', 'Due review: ', 'Next handoff: ', 'Date or next handoff: ', 'Next review on ',
+    '## Next review ##\n- Date: ', '### 下次复习 ###\n- 日期：',
     '## Next review\n\n- Date: ', '## 下次复习\n\n- 日期：',
   ]
   for (const [i, marker] of markers.entries()) {

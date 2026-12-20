@@ -357,7 +357,7 @@ function findDueMarker(text) {
     if (fence) continue
 
     const heading = field.match(/^#{1,6}\s+/)
-    if (heading) field = field.slice(heading[0].length)
+    if (heading) field = field.slice(heading[0].length).replace(/[ \t]+#+$/, '')
     field = field.replace(/^(\*\*|__)(.+?)\1/, '$2')
     const setext = !list && /^ {0,3}(?:=+|-+)\s*$/.test(lines[index + 1] ?? '')
     if (heading || setext) inReview = REVIEW_HEADING.test(field)

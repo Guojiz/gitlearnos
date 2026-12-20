@@ -262,100 +262,114 @@ test('learning-policy text cannot override gitlearnos.yml authority', async () =
   assert.equal(status.effectiveMode, 'safe-auto')
 })
 
-test('dueReview reads English and Chinese template dates only in review context', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'gitlearnos-dates-'))
-  const dir = join(root, 'subjects/math/models')
-  await mkdir(dir, { recursive: true })
-  const markers = [
+// Each file is a distinct review record. Check its path as well as the aggregate counts.
+const reviewCases = {
+  'explicit fields and headings': [
     '- 日期或下次接手：', '- 下次检查日期：', '下次复习：', 'Next-check: ', 'Next-review: ',
     'Review date: ', 'Due review: ', 'Next handoff: ', 'Date or next handoff: ', 'Next review on ',
     '## Next review ##   \n- Date: ', '### 下次复习 ###\n- 日期：',
     '## Next review\n\n- Date: ', '## 下次复习\n\n- 日期：',
-  ]
-  for (const [i, marker] of markers.entries()) {
-    await writeFile(join(dir, i + '.md'), marker + '2024-02-29')
-  }
-  await writeFile(join(dir, 'history.md'), '## Next review\n## History\n- Date: 2020-01-01')
-  await writeFile(join(dir, 'answer.md'), '## 下次复习\n- 作答日期：2020-01-01')
-  await writeFile(join(dir, 'invalid.md'), '- 下次检查日期：2025-02-29')
-  await writeFile(join(dir, 'reason.md'), '- 下次检查原因：参考 2020-01-01 的作答')
-  await writeFile(join(dir, 'explanation.md'), '- Next-check reason: wrong answer on 2020-01-01')
-  const { dueReview } = await inspectWorkspace(root, new Date('2024-02-29T12:00Z'))
-  assert.deepEqual(dueReview.due.map(item => item.dueOn), markers.map(() => '2024-02-29'))
-  assert.equal(dueReview.noSignal, 5)
-})
+    '下次复习\n========\n- 日期：', 'Next check\n----------\nDate: ',
+  ].map(prefix => [prefix + '2024-02-29', '2024-02-29']),
 
-test('dueReview skips examples, incidental dates and invalid fields before a valid check', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'gitlearnos-markers-'))
-  const dir = join(root, 'subjects/math/reviews')
-  await mkdir(dir, { recursive: true })
-  const cases = [
-    ['Completed next-review practice on 2024-01-10.\n- 下次检查日期：2026-10-03', '2026-10-03'],
-    ['- 下次复习：待定（上次 2024-01-10）', null],
-    ['- Next-check reason: Review on 2024-01-10 went poorly.\n- Next check date: 2026-10-03', '2026-10-03'],
-    ['- 日期或下次接手：2025-02-29\n- 下次检查日期：2026-10-03', '2026-10-03'],
-    ['```md\n## 下次复习\n- 日期：2020-01-01\n```\n- 日期：2020-02-02', null],
-    ['~~~~\n~~~\nNext review: 2020-01-01\n~~~~\nReview on 2026-10-03', '2026-10-03'],
-  ]
-  for (const [text, expected] of cases) {
-    await writeFile(join(dir, 'check.md'), text)
-    const { dueReview } = await inspectWorkspace(root, new Date('2026-10-01T12:00Z'))
-    assert.deepEqual(dueReview.due, [], text)
-    assert.deepEqual(dueReview.upcoming.map(item => item.dueOn), expected ? [expected] : [], text)
-    assert.equal(dueReview.noSignal, expected ? 0 : 1, text)
-  }
-})
+  'no explicit date': [
+    '## Next review\n## History\n- Date: 2020-01-01',
+    '## 下次复习\n- 作答日期：2020-01-01',
+    '- 下次检查日期：2025-02-29',
+    '- 下次检查原因：参考 2020-01-01 的作答',
+    '- Next-check reason: wrong answer on 2020-01-01',
+    '- 下次复习：待定（上次 2024-01-10）',
+    '```md\n## 下次复习\n- 日期：2020-01-01\n```\n- 日期：2020-02-02',
+    '## Next review\n### History\nDate: 2020-01-01',
+  ].map(text => [text, null]),
 
-test('dueReview recognizes formatted fields and skips indented Markdown examples', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'gitlearnos-markdown-'))
-  const dir = join(root, 'subjects/math/reviews')
-  await mkdir(dir, { recursive: true })
-  const examples = [
+  'formatting and list structure': [
     '**Next review:** 2026-10-03',
     '- **Next review**: 2026-10-03',
     '1. Next check: 2026-10-03',
     '2) __下次复习：__ 2026-10-03',
     '## Next review: 2026-10-03',
     '## 下次检查\n- **日期**：2026-10-03',
+    '- Algebra\n    - Next check: 2026-10-03',
+    '- Algebra\n    - Topic: polynomials\n    - Next check: 2026-10-03',
+    '- Next review: **2026-10-03**',
+    '- 下次检查日期：_2026-10-03_',
+    '- Next check: *2026-10-03*',
+    '- Next review: __2026-10-03__',
+    'Next review: `2026-10-03`',
+  ].map(text => [text, '2026-10-03']),
+
+  'skip invalid or unrelated dates before a valid check': [
+    'Completed next-review practice on 2024-01-10.\n- 下次检查日期：2026-10-03',
+    '- Next-check reason: Review on 2024-01-10 went poorly.\n- Next check date: 2026-10-03',
+    '- 日期或下次接手：2025-02-29\n- 下次检查日期：2026-10-03',
+    '~~~~\n~~~\nNext review: 2020-01-01\n~~~~\nReview on 2026-10-03',
     '    Next review: 2020-01-01\n\nNext review: 2026-10-03',
     '\t下次复习：2020-01-01\n\n下次复习：2026-10-03',
     '    - Next review: 2020-01-01\n\nNext check: 2026-10-03',
-    '- Algebra\n    - Next check: 2026-10-03',
-  ]
-  for (const [i, text] of examples.entries()) {
-    await writeFile(join(dir, i + '.md'), text)
-  }
-  const { dueReview } = await inspectWorkspace(root, new Date('2026-10-01T12:00Z'))
-  assert.deepEqual(dueReview.due, [])
-  assert.deepEqual(dueReview.upcoming.map(item => item.dueOn), examples.map(() => '2026-10-03'))
-})
+    '## Next review\n#\nDate: 2020-01-01\nNext check: 2026-10-03',
+    '## Next review\n\nHistory\n-------\n- Date: 2020-01-01\nNext check: 2026-10-03',
+    'Next review: **2020-01-01*\nNext check: 2026-10-03',
+    'Next review: *pending since 2020-01-01*\nNext check: 2026-10-03',
+  ].map(text => [text, '2026-10-03']),
 
-test('dueReview handles list siblings, Setext sections and emphasized date values', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'gitlearnos-review-fields-'))
-  const dir = join(root, 'subjects/math/reviews')
-  await mkdir(dir, { recursive: true })
-  const records = {
-    siblings: '- Algebra\n    - Topic: polynomials\n    - Next check: 2026-10-03',
-    emptyHeading: '## Next review\n#\nDate: 2020-01-01\nNext check: 2026-10-03',
-    history: '## Next review\n\nHistory\n-------\n- Date: 2020-01-01\nNext check: 2026-10-03',
-    setext: '下次复习\n========\n- 日期：2026-10-03',
-    bold: '- Next review: **2026-10-03**',
-    italic: '- 下次检查日期：_2026-10-03_',
-    stars: '- Next check: *2026-10-03*',
-    underscores: '- Next review: __2026-10-03__',
-    code: 'Next review: `2026-10-03`',
-    malformed: 'Next review: **2020-01-01*\nNext check: 2026-10-03',
-    reason: 'Next review: *pending since 2020-01-01*\nNext check: 2026-10-03',
-  }
-  for (const [name, text] of Object.entries(records)) {
-    await writeFile(join(dir, name + '.md'), text)
-  }
-  const { dueReview } = await inspectWorkspace(root, new Date('2026-10-01T12:00Z'))
-  assert.deepEqual(dueReview.upcoming.map(item => item.path).sort(),
-    Object.keys(records).map(name => 'subjects/math/reviews/' + name + '.md').sort())
-  assert.ok(dueReview.upcoming.every(item => item.dueOn === '2026-10-03'))
-  assert.deepEqual(dueReview.due, [])
-})
+  'task list fields': [
+    ['- [ ] Next check: 2026-10-03', '2026-10-03'],
+    ['1. [ ] **下次复习：** _2026-10-03_', '2026-10-03'],
+    ['## Next review\n- [ ] Date: 2024-02-29', '2024-02-29'],
+    ['- Algebra\n    - [x] Next check: 2020-01-01\n    - [ ] Next check: 2026-10-03', '2026-10-03'],
+    ['* [X] 下次检查日期：2020-01-01', null],
+    ['- [ ] Notes about Next review: 2020-01-01', null],
+    ['- [ ]Next check: 2020-01-01', null],
+    ['## Next review\n- [ ] Date: 2026-10-03\n---', '2026-10-03'],
+    ['- [x] ```md\n  Next check: 2020-01-01\n  ```\n- [ ] Next check: 2026-10-03', '2026-10-03'],
+    ['- [ ] ```md\n  Next check: 2020-01-01\n  ```\n- [ ] Next check: 2026-10-03', '2026-10-03'],
+  ],
+
+  'HTML comments and code boundaries': [
+    ['## Next review\n<!--\nDate: 2020-01-01\n-->\nNext check: 2026-10-03', '2026-10-03'],
+    ['<!--\n## 下次复习\n-->\n- 日期：2020-01-01', null],
+    ['## Next review\r\n<!--\r\n## History\r\n-->\r\nDate: 2026-10-03', '2026-10-03'],
+    ['<!-- a --> <!-- b -->', null],
+    ['## Next review\n<!-- History -->\n- Date: 2026-10-03', '2026-10-03'],
+    ['<!-- note\n    -->\nNext check: 2026-10-03', '2026-10-03'],
+    ['<!-- example --> - [ ] Next check: 2026-10-03', '2026-10-03'],
+    ['下次复习：<!-- old --> <!-- note -->2026-10-03', '2026-10-03'],
+    ['Next check: 2026-10-03 <!-- hidden -->', '2026-10-03'],
+    ['<!--\nNext check: 2020-01-01', null],
+    ['<!--\n```md\n-->\nNext review: 2026-10-03', '2026-10-03'],
+    ['```html\n<!--\n```\nNext review: 2026-10-03', '2026-10-03'],
+    ['    <!--\n\nNext review: 2026-10-03', '2026-10-03'],
+    ['Example: `<!--`\nNext review: 2026-10-03', '2026-10-03'],
+    ['Next check: 2024-02-29\nNext check: 2026-10-03', '2024-02-29'],
+  ],
+}
+
+for (const [group, cases] of Object.entries(reviewCases)) {
+  test('dueReview: ' + group, async t => {
+    const root = await mkdtemp(join(tmpdir(), 'gitlearnos-dates-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const dir = join(root, 'subjects/math/reviews')
+    await mkdir(dir, { recursive: true })
+    for (const [i, [text]] of cases.entries()) {
+      await writeFile(join(dir, i + '.md'), text)
+    }
+    const { dueReview } = await inspectWorkspace(root, new Date('2024-02-29T12:00Z'))
+    const classified = new Map()
+    for (const bucket of ['due', 'upcoming']) {
+      for (const item of dueReview[bucket]) {
+        assert.ok(!item.marker.includes('<!--'), item.marker)
+        classified.set(item.path, [bucket, item.dueOn])
+      }
+    }
+    for (const [i, [text, expected]] of cases.entries()) {
+      const result = classified.get('subjects/math/reviews/' + i + '.md')
+      assert.deepEqual(result, expected ? [expected <= '2024-02-29' ? 'due' : 'upcoming', expected] : undefined, text)
+    }
+    assert.equal(dueReview.due.length + dueReview.upcoming.length + dueReview.noSignal, cases.length)
+    assert.equal(dueReview.noSignal, cases.filter(([, expected]) => !expected).length)
+  })
+}
 
 test('dueReview classifies explicit next-review dates and never guesses the rest', async () => {
   const root = await mkdtemp(join(tmpdir(), 'gitlearnos-due-'))

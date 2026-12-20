@@ -333,33 +333,79 @@ function parseDateToken(line) {
   return value
 }
 
+// Only visible text can supply a field or change the active review section.
+function stripReviewComments(line, inComment) {
+  if (!inComment && !line.includes('<!--')) return [line, false]
+  let start = 0
+  let visible = ''
+  let code = ''
+  for (const { 0: token, index } of line.matchAll(/`+|<!--|-->/g)) {
+    if (inComment) {
+      if (token === '-->') {
+        inComment = false
+        start = index + token.length
+      }
+    } else if (token.startsWith('`')) {
+      if (!code || token === code) code = code ? '' : token
+    } else if (!code && token === '<!--') {
+      visible += line.slice(start, index)
+      inComment = true
+    }
+  }
+  if (!inComment) visible += line.slice(start)
+  return [visible, inComment]
+}
+
+function visibleReviewLines(text) {
+  let inComment = false
+  let fence = null
+  const listIndents = [0]
+  return text.split(/\r?\n/).map(line => {
+    const indent = line.match(/^[ \t]*/)[0].replace(/\t/g, '    ').length
+    // A comment can end on an indented line. Code samples cannot open one.
+    if (!inComment && indent >= listIndents.at(-1) + 4) return null
+    if (fence) {
+      const end = line.trim()
+      if (end.startsWith(fence) && /^`+$|^~+$/.test(end)) fence = null
+      return null
+    }
+
+    const [visible, open] = stripReviewComments(line, inComment)
+    inComment = open
+    const marker = visible.trim()
+    if (!marker) return null
+
+    while (indent < listIndents.at(-1)) listIndents.pop()
+    const list = marker.match(/^(?:[-*+]|\d{1,9}[.)])\s+/)
+    let field = marker
+    let checked = false
+    if (list) {
+      listIndents.push(indent + list[0].length)
+      field = field.slice(list[0].length)
+      const task = field.match(/^\[([ xX])\](?:\s+|$)/)
+      if (task) {
+        checked = task[1] !== ' '
+        field = field.slice(task[0].length)
+      }
+    }
+    fence = field.match(/^(?:`{3,}|~{3,})/)?.[0]
+    if (fence || checked) return null
+    return { marker, field, isList: Boolean(list) }
+  })
+}
+
 function findDueMarker(text) {
   if (!text) return null
   let inReview = false
-  let fence = null
-  const listIndents = [0]
-  const lines = text.split(/\r?\n/)
+  const lines = visibleReviewLines(text)
   for (const [index, line] of lines.entries()) {
-    const marker = line.trim()
-    if (!marker) continue
-    const indent = line.match(/^[ \t]*/)[0].replace(/\t/g, '    ').length
-    while (indent < listIndents.at(-1)) listIndents.pop()
-    // Four extra columns indicate code relative to the current list item.
-    if (indent >= listIndents.at(-1) + 4) continue
-    if (fence) {
-      if (marker.startsWith(fence) && /^`+$|^~+$/.test(marker)) fence = null
-      continue
-    }
-    const list = marker.match(/^(?:[-*+]|\d{1,9}[.)])\s+/)
-    if (list) listIndents.push(indent + list[0].length)
-    let field = list ? marker.slice(list[0].length) : marker
-    fence = field.match(/^(?:`{3,}|~{3,})/)?.[0]
-    if (fence) continue
-
+    if (!line) continue
+    const { marker } = line
+    let field = line.field
     const heading = field.match(/^#{1,6}(?:\s+|$)/)
     if (heading) field = field.slice(heading[0].length).replace(/[ \t]+#+$/, '')
     field = field.replace(/^(\*\*|__)(.+?)\1/, '$2')
-    const setext = !list && /^ {0,3}(?:=+|-+)\s*$/.test(lines[index + 1] ?? '')
+    const setext = !line.isList && /^(?:=+|-+)$/.test(lines[index + 1]?.marker ?? '')
     if (heading || setext) inReview = REVIEW_HEADING.test(field)
     const label = field.match(DUE_FIELD) ?? field.match(ZH_DUE_FIELD) ?? (inReview && field.match(SECTION_DATE))
     if (!label) continue

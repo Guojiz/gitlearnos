@@ -86,7 +86,10 @@ durable and for choosing the plan.
 next. In reviews, models, and knowledge gaps, it uses the first valid ISO date
 directly following a review field such as `Next check date:` or `下次复习：`.
 A plain `Date:` or `日期：` field counts only under a next-review or next-check
-heading in English or Chinese. Fenced examples and invalid dates are skipped.
+heading in English or Chinese, until the next heading. An unchecked task
+such as `- [ ] Next check: 2026-10-03` counts like any other list item.
+Checked task lines (`[x]` or `[X]`), HTML comments, fenced and indented code
+examples, and invalid dates are skipped. The returned marker omits comments.
 
 - `due`: a parseable date that is today or earlier;
 - `upcoming`: a parseable date in the future;

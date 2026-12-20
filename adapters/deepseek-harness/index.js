@@ -323,9 +323,9 @@ function todayString(now) {
 }
 
 function parseDateToken(line) {
-  const match = line.match(/^`?(\d{4})-(\d{2})-(\d{2})\b/)
+  const match = line.match(/^(`|\*\*?|__?)?(\d{4})-(\d{2})-(\d{2})\1(?!\w)/)
   if (!match) return null
-  const [, year, month, day] = match
+  const [, , year, month, day] = match
   const value = `${year}-${month}-${day}`
   const date = new Date(`${value}T00:00:00Z`)
   if (Number.isNaN(date.getTime())) return null
@@ -337,20 +337,21 @@ function findDueMarker(text) {
   if (!text) return null
   let inReview = false
   let fence = null
-  let listIndent = 0
-  for (const line of text.split(/\r?\n/)) {
+  const listIndents = [0]
+  const lines = text.split(/\r?\n/)
+  for (const [index, line] of lines.entries()) {
     const marker = line.trim()
     if (!marker) continue
     const indent = line.match(/^[ \t]*/)[0].replace(/\t/g, '    ').length
-    if (indent < listIndent) listIndent = 0
+    while (indent < listIndents.at(-1)) listIndents.pop()
     // Four extra columns indicate code relative to the current list item.
-    if (indent >= listIndent + 4) continue
+    if (indent >= listIndents.at(-1) + 4) continue
     if (fence) {
       if (marker.startsWith(fence) && /^`+$|^~+$/.test(marker)) fence = null
       continue
     }
     const list = marker.match(/^(?:[-*+]|\d{1,9}[.)])\s+/)
-    if (list) listIndent = indent + list[0].length
+    if (list) listIndents.push(indent + list[0].length)
     let field = list ? marker.slice(list[0].length) : marker
     fence = field.match(/^(?:`{3,}|~{3,})/)?.[0]
     if (fence) continue
@@ -358,7 +359,8 @@ function findDueMarker(text) {
     const heading = field.match(/^#{1,6}\s+/)
     if (heading) field = field.slice(heading[0].length)
     field = field.replace(/^(\*\*|__)(.+?)\1/, '$2')
-    if (heading) inReview = REVIEW_HEADING.test(field)
+    const setext = !list && /^ {0,3}(?:=+|-+)\s*$/.test(lines[index + 1] ?? '')
+    if (heading || setext) inReview = REVIEW_HEADING.test(field)
     const label = field.match(DUE_FIELD) ?? field.match(ZH_DUE_FIELD) ?? (inReview && field.match(SECTION_DATE))
     if (!label) continue
     const dueOn = parseDateToken(field.slice(label[0].length))

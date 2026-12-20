@@ -329,6 +329,32 @@ test('dueReview recognizes formatted fields and skips indented Markdown examples
   assert.deepEqual(dueReview.upcoming.map(item => item.dueOn), examples.map(() => '2026-10-03'))
 })
 
+test('dueReview handles list siblings, Setext sections and emphasized date values', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gitlearnos-review-fields-'))
+  const dir = join(root, 'subjects/math/reviews')
+  await mkdir(dir, { recursive: true })
+  const records = {
+    siblings: '- Algebra\n    - Topic: polynomials\n    - Next check: 2026-10-03',
+    history: '## Next review\n\nHistory\n-------\n- Date: 2020-01-01\nNext check: 2026-10-03',
+    setext: '下次复习\n========\n- 日期：2026-10-03',
+    bold: '- Next review: **2026-10-03**',
+    italic: '- 下次检查日期：_2026-10-03_',
+    stars: '- Next check: *2026-10-03*',
+    underscores: '- Next review: __2026-10-03__',
+    code: 'Next review: `2026-10-03`',
+    malformed: 'Next review: **2020-01-01*\nNext check: 2026-10-03',
+    reason: 'Next review: *pending since 2020-01-01*\nNext check: 2026-10-03',
+  }
+  for (const [name, text] of Object.entries(records)) {
+    await writeFile(join(dir, name + '.md'), text)
+  }
+  const { dueReview } = await inspectWorkspace(root, new Date('2026-10-01T12:00Z'))
+  assert.deepEqual(dueReview.upcoming.map(item => item.path).sort(),
+    Object.keys(records).map(name => 'subjects/math/reviews/' + name + '.md').sort())
+  assert.ok(dueReview.upcoming.every(item => item.dueOn === '2026-10-03'))
+  assert.deepEqual(dueReview.due, [])
+})
+
 test('dueReview classifies explicit next-review dates and never guesses the rest', async () => {
   const root = await mkdtemp(join(tmpdir(), 'gitlearnos-due-'))
   await mkdir(join(root, 'subjects', 'math', 'reviews'), { recursive: true })

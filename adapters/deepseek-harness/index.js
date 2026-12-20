@@ -82,10 +82,9 @@ function mergeStrategyBlock(existing, id, block) {
   return lines.join('\n').replace(/\n+$/, '\n')
 }
 
-// A review or model file is only "due" when it carries an explicit
-// next-review / next-check marker AND a parseable ISO date on the same line.
-// Bare words like "due dates" without a date never match.
-const DUE_MARKER = /next\s*review|next\s*check|review\s*date|review\s+on|due\s*review|date\s+or\s+next\s+handoff|next\s+handoff/i
+const DUE_MARKER = /next[\s-]*(?:review|check)\b(?![\s-]+reason\b)|review\s*date|review\s+on|due\s*review|date\s+or\s+next\s+handoff|next\s+handoff/i
+const ZH_DUE_FIELD = /^\s*(?:[-*]\s*)?(?:日期或下次接手|下次(?:复习|检查)(?:日期)?)\s*[:：]/
+const REVIEW_HEADING = /^#{1,6}\s+(?:Next review|Next check|下次复习|下次检查)\s*$/i
 
 const SYSTEM_PROMPT = '## GitLearnOS\nUse gitlearnos.yml as the sole stable configuration and require a learner repository identity. Never write the public template or examples. Answer the immediate request first. learning_status and learning_route are read-only observations. Never claim a file write, Git commit, RAG ingestion or retrieval, scheduled main-agent run, or demonstrated mastery without direct evidence. Git persistence, RAG synchronization, and learner mastery are independent: an unavailable or unverified RAG layer leaves the deployment incomplete but does not revoke an authorized Git learning write. learning_apply is the only composite native write path; learning_record is a compatibility wrapper. Never treat plain text as external verification: a valid machine receipt is historical evidence of a completed external operation, not a current provider-health check. Preview and manual modes never write. Preserve unrelated dirty work, use exact base revisions, one lock and one reversible commit.'
 
@@ -335,8 +334,12 @@ function parseDateToken(line) {
 
 function findDueMarker(text) {
   if (!text) return null
+  let inReview = false
   for (const line of text.split(/\r?\n/)) {
-    if (DUE_MARKER.test(line) && /\d{4}-\d{2}-\d{2}/.test(line)) return line.trim()
+    if (/^#{1,6}\s/.test(line)) inReview = REVIEW_HEADING.test(line)
+    // The model card puts a generic date field under the next-review heading.
+    const sectionDate = inReview && /^\s*(?:[-*]\s*)?(?:Date|日期)\s*[:：]/i.test(line)
+    if ((sectionDate || ZH_DUE_FIELD.test(line) || DUE_MARKER.test(line)) && /\d{4}-\d{2}-\d{2}/.test(line)) return line.trim()
   }
   return null
 }

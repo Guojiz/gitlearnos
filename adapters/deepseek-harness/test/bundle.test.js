@@ -262,6 +262,27 @@ test('learning-policy text cannot override gitlearnos.yml authority', async () =
   assert.equal(status.effectiveMode, 'safe-auto')
 })
 
+test('dueReview reads English and Chinese template dates only in review context', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gitlearnos-dates-'))
+  const dir = join(root, 'subjects/math/models')
+  await mkdir(dir, { recursive: true })
+  const markers = [
+    '- 日期或下次接手：', '- 下次检查日期：', '下次复习：', 'Next-check: ', 'Next-review: ',
+    '## Next review\n\n- Date: ', '## 下次复习\n\n- 日期：',
+  ]
+  for (const [i, marker] of markers.entries()) {
+    await writeFile(join(dir, i + '.md'), marker + '2024-02-29')
+  }
+  await writeFile(join(dir, 'history.md'), '## Next review\n## History\n- Date: 2020-01-01')
+  await writeFile(join(dir, 'answer.md'), '## 下次复习\n- 作答日期：2020-01-01')
+  await writeFile(join(dir, 'invalid.md'), '- 下次检查日期：2025-02-29')
+  await writeFile(join(dir, 'reason.md'), '- 下次检查原因：参考 2020-01-01 的作答')
+  await writeFile(join(dir, 'explanation.md'), '- Next-check reason: wrong answer on 2020-01-01')
+  const { dueReview } = await inspectWorkspace(root, new Date('2024-02-29T12:00Z'))
+  assert.deepEqual(dueReview.due.map(item => item.dueOn), markers.map(() => '2024-02-29'))
+  assert.equal(dueReview.noSignal, 5)
+})
+
 test('dueReview classifies explicit next-review dates and never guesses the rest', async () => {
   const root = await mkdtemp(join(tmpdir(), 'gitlearnos-due-'))
   await mkdir(join(root, 'subjects', 'math', 'reviews'), { recursive: true })

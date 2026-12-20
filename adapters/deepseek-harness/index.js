@@ -379,7 +379,8 @@ function nextUpSection(dashboard) {
 function parseQueue(dashboard) {
   const queue = []
   for (const line of nextUpSection(dashboard).split(/\r?\n/)) {
-    const canonical = line.match(/^\s*(?:\d+[.、]|[-*])\s*([a-z0-9][a-z0-9-]{0,63})\s*[—-]\s*([A-Za-z0-9_./-]+)\s*[—-]\s*(.+?)\s*$/i)
+    const row = line.replace(/^(\s*(?:\d+[.、]|[-*])\s*)`([^`]+)`\s*$/, '$1$2')
+    const canonical = row.match(/^\s*(?:\d+[.、]|[-*])\s*([a-z0-9][a-z0-9-]{0,63})\s*[—-]\s*([A-Za-z0-9_./-]+)\s*[—-]\s*(.+?)\s*$/i)
     if (canonical) {
       queue.push({ name: canonical[1], id: canonical[1], path: canonical[2], verb: canonical[3].trim(), stale: false })
       continue
@@ -400,7 +401,7 @@ async function validateQueue(root, queue) {
       continue
     }
     const text = await safeRead(root, item.path)
-    const idMarker = text?.match(/(?:Event ID|Gap ID|Model ID|Review ID|Canonical ID)\s*:\s*([a-z0-9][a-z0-9-]{0,63})/i)?.[1]
+    const idMarker = text?.match(/^[ \t]*(?:[-*][ \t]+)?(?:(?:Event|Gap|Model|Review|Canonical) )?ID[ \t]*[:：][ \t]*(`?)([a-z0-9][a-z0-9-]{0,63})\1[ \t]*$/im)?.[2]
     const heading = text?.match(/^#\s+(.+?)\s*$/m)?.[1]?.trim()
     result.push({ ...item, name: heading || item.name, stale: text === null || idMarker !== item.id })
   }

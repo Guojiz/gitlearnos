@@ -630,6 +630,35 @@ test('Harness discovers the adapter published RAG receipt in the learner Git bou
   assert.deepEqual(status.rag.verifiedReceipt.knowledgeIds, ['math/algebra/sign-rules'])
 })
 
+test('dashboard resolves event IDs written by learning_apply and inline-code queue rows', async () => {
+  const root = await learnerRepo()
+  const result = await applyLearningTransaction(root, {
+    baseRevision: await head(root),
+    operations: [
+      { kind: 'event', subject: 'math', id: 'sign-event', title: 'Sign event', body: 'Observed correction.' },
+      { kind: 'dashboard', content: '## Next up\n1. `sign-event — subjects/math/events/sign-event.md — Review`\n' },
+    ],
+  })
+  assert.equal(result.status, 'committed')
+  assert.deepEqual((await panelStatus(root)).topics.map(item => [item.id, item.verb]), [['sign-event', 'Review']])
+})
+
+test('queue accepts bilingual template IDs but rejects mismatches and incidental IDs', async () => {
+  const root = await learnerRepo()
+  const dir = join(root, 'subjects/math/reviews')
+  await mkdir(dir)
+  const headers = ['ID: `review-0`', 'ID：`review-1`', 'ID: review-other', 'Related ID: review-3', 'ID: review-4.extra']
+  const rows = []
+  for (const [i, header] of headers.entries()) {
+    await writeFile(join(dir, i + '.md'), '# Review\n' + header)
+    rows.push('- review-' + i + ' — subjects/math/reviews/' + i + '.md — 复习')
+  }
+  await writeFile(join(root, 'dashboard.md'), '## 接下来\n' + rows.join('\n'))
+  const panel = await panelStatus(root)
+  assert.deepEqual(panel.topics.map(item => item.id), ['review-0', 'review-1'])
+  assert.equal(panel.staleCount, 3)
+})
+
 test('canonical panel queue resolves H1 display names and hides stale references', async () => {
   const root = await learnerRepo('safe-auto')
   await mkdir(join(root, 'subjects', 'math', 'knowledge-gaps'), { recursive: true })

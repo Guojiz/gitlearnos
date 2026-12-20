@@ -398,7 +398,7 @@ function recordId(text, path) {
   const kind = { events: 'event', models: 'model', reviews: 'review', 'knowledge-gaps': 'gap' }[folder]
   // The body can reference other records, e.g. a model card's transfer review.
   for (const line of text.split(/\r?\n/)) {
-    if (/^\s*(?:#{2,6}\s|`{3,}|~{3,})/.test(line)) break
+    if (/^\s*(?:#{1,6}\s|`{3,}|~{3,})/.test(line)) break
     const match = line.match(/^\s*(?:[-*]\s+)?(?:(Event|Gap|Model|Review|Canonical) )?ID\s*[:：]\s*(.*)$/i)
     if (!match) continue
     const label = match[1]?.toLowerCase()
@@ -415,8 +415,10 @@ async function validateQueue(root, queue) {
       continue
     }
     const text = await safeRead(root, item.path)
-    const heading = text?.match(/^#\s+(.+?)\s*$/m)?.[1]?.trim()
-    result.push({ ...item, name: heading || item.name, stale: text === null || recordId(text, item.path) !== item.id })
+    const heading = text?.match(/^#\s+(.+?)\s*$/m)
+    const metadata = heading ? text.slice(heading.index + heading[0].length) : text
+    const stale = metadata == null || recordId(metadata, item.path) !== item.id
+    result.push({ ...item, name: heading?.[1]?.trim() || item.name, stale })
   }
   return result
 }

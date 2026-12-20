@@ -693,6 +693,17 @@ test('queue validates the record header, not linked IDs in a model card', async 
   assert.deepEqual((await inspectWorkspace(root)).queue, panel.topics)
 })
 
+test('queue ignores IDs before the record title', async () => {
+  const root = await learnerRepo()
+  const path = 'subjects/math/models/model.md'
+  await mkdir(join(root, 'subjects/math/models'))
+  await writeFile(join(root, path), 'ID: `review-foo`\n# Model\nID: `model-one`')
+  await writeFile(join(root, 'dashboard.md'), '## 接下来\n- review-foo — ' + path + ' — 复习\n- model-one — ' + path + ' — 练习')
+  const panel = await panelStatus(root)
+  assert.deepEqual(panel.topics.map(item => item.id), ['model-one'])
+  assert.equal(panel.staleCount, 1)
+})
+
 test('canonical panel queue resolves H1 display names and hides stale references', async () => {
   const root = await learnerRepo('safe-auto')
   await mkdir(join(root, 'subjects', 'math', 'knowledge-gaps'), { recursive: true })

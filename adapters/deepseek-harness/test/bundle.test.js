@@ -647,7 +647,15 @@ test('queue accepts bilingual template IDs but rejects mismatches and incidental
   const root = await learnerRepo()
   const dir = join(root, 'subjects/math/reviews')
   await mkdir(dir)
-  const headers = ['ID: `review-0`', 'ID：`review-1`', 'ID: review-other', 'Related ID: review-3', 'ID: review-4.extra']
+  const headers = [
+    'ID: `review-0`',
+    'ID：`review-1`',
+    'ID: review-other',
+    'Related ID: review-3',
+    'ID: review-4.extra',
+    'ID: `review-5',
+    'ID: review-6`',
+  ]
   const rows = []
   for (const [i, header] of headers.entries()) {
     await writeFile(join(dir, i + '.md'), '# Review\n' + header)
@@ -656,7 +664,7 @@ test('queue accepts bilingual template IDs but rejects mismatches and incidental
   await writeFile(join(root, 'dashboard.md'), '## 接下来\n' + rows.join('\n'))
   const panel = await panelStatus(root)
   assert.deepEqual(panel.topics.map(item => item.id), ['review-0', 'review-1'])
-  assert.equal(panel.staleCount, 3)
+  assert.equal(panel.staleCount, 5)
 })
 
 test('canonical panel queue resolves H1 display names and hides stale references', async () => {

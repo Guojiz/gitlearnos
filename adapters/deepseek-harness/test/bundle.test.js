@@ -667,6 +667,32 @@ test('queue accepts bilingual template IDs but rejects mismatches and incidental
   assert.equal(panel.staleCount, 5)
 })
 
+test('queue validates the record header, not linked IDs in a model card', async () => {
+  const root = await learnerRepo()
+  const dir = join(root, 'subjects/math/models')
+  await mkdir(dir)
+  const link = '- Review ID: `review-foo`'
+  const cases = [
+    ['', '## Transfer check\n' + link],
+    ['ID:', '## Transfer check\n' + link],
+    ['ID: `model-<stable-slug>`', '## Transfer check\n' + link],
+    ['', '## Example\nID: review-foo'],
+    [link, ''],
+    [link + '\nID: `model-one`', ''],
+  ]
+  const rows = []
+  for (const [i, [header, body]] of cases.entries()) {
+    await writeFile(join(dir, i + '.md'), '# Model\n' + header + '\n\n' + body)
+    rows.push('- review-foo — subjects/math/models/' + i + '.md — Review')
+  }
+  rows.push('- model-one — subjects/math/models/5.md — Practice')
+  await writeFile(join(root, 'dashboard.md'), '## Next up\n' + rows.join('\n'))
+  const panel = await panelStatus(root)
+  assert.deepEqual(panel.topics.map(item => item.id), ['model-one'])
+  assert.equal(panel.staleCount, cases.length)
+  assert.deepEqual((await inspectWorkspace(root)).queue, panel.topics)
+})
+
 test('canonical panel queue resolves H1 display names and hides stale references', async () => {
   const root = await learnerRepo('safe-auto')
   await mkdir(join(root, 'subjects', 'math', 'knowledge-gaps'), { recursive: true })

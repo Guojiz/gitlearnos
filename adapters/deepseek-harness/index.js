@@ -85,7 +85,7 @@ function mergeStrategyBlock(existing, id, block) {
 const DUE_FIELD = /^(?:next(?:\s+|-)(?:review|check)(?:\s+(?:date|on))?|review\s+(?:date|on)|due\s+review|(?:date\s+or\s+)?next\s+handoff)(?:\s*[:：]\s*|\s+)/i
 const ZH_DUE_FIELD = /^(?:日期或下次接手|下次(?:复习|检查)(?:日期)?)\s*[:：]\s*/
 const SECTION_DATE = /^(?:Date|日期)\s*[:：]\s*/i
-const REVIEW_HEADING = /^#{1,6}\s+(?:Next review|Next check|下次复习|下次检查)\s*$/i
+const REVIEW_HEADING = /^(?:Next review|Next check|下次复习|下次检查)\s*$/i
 
 const SYSTEM_PROMPT = '## GitLearnOS\nUse gitlearnos.yml as the sole stable configuration and require a learner repository identity. Never write the public template or examples. Answer the immediate request first. learning_status and learning_route are read-only observations. Never claim a file write, Git commit, RAG ingestion or retrieval, scheduled main-agent run, or demonstrated mastery without direct evidence. Git persistence, RAG synchronization, and learner mastery are independent: an unavailable or unverified RAG layer leaves the deployment incomplete but does not revoke an authorized Git learning write. learning_apply is the only composite native write path; learning_record is a compatibility wrapper. Never treat plain text as external verification: a valid machine receipt is historical evidence of a completed external operation, not a current provider-health check. Preview and manual modes never write. Preserve unrelated dirty work, use exact base revisions, one lock and one reversible commit.'
 
@@ -337,20 +337,28 @@ function findDueMarker(text) {
   if (!text) return null
   let inReview = false
   let fence = null
+  let listIndent = 0
   for (const line of text.split(/\r?\n/)) {
     const marker = line.trim()
+    if (!marker) continue
+    const indent = line.match(/^[ \t]*/)[0].replace(/\t/g, '    ').length
+    if (indent < listIndent) listIndent = 0
+    // Four extra columns indicate code relative to the current list item.
+    if (indent >= listIndent + 4) continue
     if (fence) {
       if (marker.startsWith(fence) && /^`+$|^~+$/.test(marker)) fence = null
       continue
     }
-    fence = marker.match(/^(?:`{3,}|~{3,})/)?.[0]
+    const list = marker.match(/^(?:[-*+]|\d{1,9}[.)])\s+/)
+    if (list) listIndent = indent + list[0].length
+    let field = list ? marker.slice(list[0].length) : marker
+    fence = field.match(/^(?:`{3,}|~{3,})/)?.[0]
     if (fence) continue
 
-    if (/^#{1,6}\s/.test(marker)) {
-      inReview = REVIEW_HEADING.test(marker)
-      continue
-    }
-    const field = marker.replace(/^[-*+]\s+/, '')
+    const heading = field.match(/^#{1,6}\s+/)
+    if (heading) field = field.slice(heading[0].length)
+    field = field.replace(/^(\*\*|__)(.+?)\1/, '$2')
+    if (heading) inReview = REVIEW_HEADING.test(field)
     const label = field.match(DUE_FIELD) ?? field.match(ZH_DUE_FIELD) ?? (inReview && field.match(SECTION_DATE))
     if (!label) continue
     const dueOn = parseDateToken(field.slice(label[0].length))

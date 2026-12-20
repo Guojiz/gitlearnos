@@ -305,6 +305,30 @@ test('dueReview skips examples, incidental dates and invalid fields before a val
   }
 })
 
+test('dueReview recognizes formatted fields and skips indented Markdown examples', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gitlearnos-markdown-'))
+  const dir = join(root, 'subjects/math/reviews')
+  await mkdir(dir, { recursive: true })
+  const examples = [
+    '**Next review:** 2026-10-03',
+    '- **Next review**: 2026-10-03',
+    '1. Next check: 2026-10-03',
+    '2) __下次复习：__ 2026-10-03',
+    '## Next review: 2026-10-03',
+    '## 下次检查\n- **日期**：2026-10-03',
+    '    Next review: 2020-01-01\n\nNext review: 2026-10-03',
+    '\t下次复习：2020-01-01\n\n下次复习：2026-10-03',
+    '    - Next review: 2020-01-01\n\nNext check: 2026-10-03',
+    '- Algebra\n    - Next check: 2026-10-03',
+  ]
+  for (const [i, text] of examples.entries()) {
+    await writeFile(join(dir, i + '.md'), text)
+  }
+  const { dueReview } = await inspectWorkspace(root, new Date('2026-10-01T12:00Z'))
+  assert.deepEqual(dueReview.due, [])
+  assert.deepEqual(dueReview.upcoming.map(item => item.dueOn), examples.map(() => '2026-10-03'))
+})
+
 test('dueReview classifies explicit next-review dates and never guesses the rest', async () => {
   const root = await mkdtemp(join(tmpdir(), 'gitlearnos-due-'))
   await mkdir(join(root, 'subjects', 'math', 'reviews'), { recursive: true })

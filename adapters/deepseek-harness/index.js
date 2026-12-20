@@ -379,7 +379,8 @@ function nextUpSection(dashboard) {
 function parseQueue(dashboard) {
   const queue = []
   for (const line of nextUpSection(dashboard).split(/\r?\n/)) {
-    const canonical = line.match(/^\s*(?:\d+[.、]|[-*])\s*([a-z0-9][a-z0-9-]{0,63})\s*[—-]\s*([A-Za-z0-9_./-]+)\s*[—-]\s*(.+?)\s*$/i)
+    const row = line.replace(/^(\s*(?:\d+[.、]|[-*])\s*)`([^`]+)`\s*$/, '$1$2')
+    const canonical = row.match(/^\s*(?:\d+[.、]|[-*])\s*([a-z0-9][a-z0-9-]{0,63})\s*[—-]\s*([A-Za-z0-9_./-]+)\s*[—-]\s*(.+?)\s*$/i)
     if (canonical) {
       queue.push({ name: canonical[1], id: canonical[1], path: canonical[2], verb: canonical[3].trim(), stale: false })
       continue
@@ -392,6 +393,20 @@ function parseQueue(dashboard) {
   return queue
 }
 
+function recordId(text, path) {
+  const folder = path.split('/').at(-2)
+  const kind = { events: 'event', models: 'model', reviews: 'review', 'knowledge-gaps': 'gap' }[folder]
+  // The body can reference other records, e.g. a model card's transfer review.
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*(?:#{1,6}\s|`{3,}|~{3,})/.test(line)) break
+    const match = line.match(/^\s*(?:[-*]\s+)?(?:(Event|Gap|Model|Review|Canonical) )?ID\s*[:：]\s*(.*)$/i)
+    if (!match) continue
+    const label = match[1]?.toLowerCase()
+    if (kind && label && label !== 'canonical' && label !== kind) continue
+    return match[2].trim().match(/^(`?)([a-z0-9][a-z0-9-]{0,63})\1$/i)?.[2]
+  }
+}
+
 async function validateQueue(root, queue) {
   const result = []
   for (const item of queue) {
@@ -400,9 +415,10 @@ async function validateQueue(root, queue) {
       continue
     }
     const text = await safeRead(root, item.path)
-    const idMarker = text?.match(/(?:Event ID|Gap ID|Model ID|Review ID|Canonical ID)\s*:\s*([a-z0-9][a-z0-9-]{0,63})/i)?.[1]
-    const heading = text?.match(/^#\s+(.+?)\s*$/m)?.[1]?.trim()
-    result.push({ ...item, name: heading || item.name, stale: text === null || idMarker !== item.id })
+    const heading = text?.match(/^#\s+(.+?)\s*$/m)
+    const metadata = heading ? text.slice(heading.index + heading[0].length) : text
+    const stale = metadata == null || recordId(metadata, item.path) !== item.id
+    result.push({ ...item, name: heading?.[1]?.trim() || item.name, stale })
   }
   return result
 }

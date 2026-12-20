@@ -83,9 +83,10 @@ durable and for choosing the plan.
 ## Revisit-ready read
 
 `learning_status` is read-only and also reports what the learner should revisit
-next. It scans `subjects/*/reviews/*.md` and `subjects/*/models/*.md` and
-classifies each file by an explicit `next review`, `next check`, or equivalent
-date on the same line:
+next. In reviews, models, and knowledge gaps, it uses the first valid ISO date
+directly following a review field such as `Next check date:` or `下次复习：`.
+A plain `Date:` or `日期：` field counts only under a next-review or next-check
+heading in English or Chinese. Fenced examples and invalid dates are skipped.
 
 - `due`: a parseable date that is today or earlier;
 - `upcoming`: a parseable date in the future;

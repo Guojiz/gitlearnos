@@ -268,6 +268,7 @@ test('dueReview reads English and Chinese template dates only in review context'
   await mkdir(dir, { recursive: true })
   const markers = [
     '- 日期或下次接手：', '- 下次检查日期：', '下次复习：', 'Next-check: ', 'Next-review: ',
+    'Review date: ', 'Due review: ', 'Next handoff: ', 'Date or next handoff: ', 'Next review on ',
     '## Next review\n\n- Date: ', '## 下次复习\n\n- 日期：',
   ]
   for (const [i, marker] of markers.entries()) {
@@ -281,6 +282,27 @@ test('dueReview reads English and Chinese template dates only in review context'
   const { dueReview } = await inspectWorkspace(root, new Date('2024-02-29T12:00Z'))
   assert.deepEqual(dueReview.due.map(item => item.dueOn), markers.map(() => '2024-02-29'))
   assert.equal(dueReview.noSignal, 5)
+})
+
+test('dueReview skips examples, incidental dates and invalid fields before a valid check', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gitlearnos-markers-'))
+  const dir = join(root, 'subjects/math/reviews')
+  await mkdir(dir, { recursive: true })
+  const cases = [
+    ['Completed next-review practice on 2024-01-10.\n- 下次检查日期：2026-10-03', '2026-10-03'],
+    ['- 下次复习：待定（上次 2024-01-10）', null],
+    ['- Next-check reason: Review on 2024-01-10 went poorly.\n- Next check date: 2026-10-03', '2026-10-03'],
+    ['- 日期或下次接手：2025-02-29\n- 下次检查日期：2026-10-03', '2026-10-03'],
+    ['```md\n## 下次复习\n- 日期：2020-01-01\n```\n- 日期：2020-02-02', null],
+    ['~~~~\n~~~\nNext review: 2020-01-01\n~~~~\nReview on 2026-10-03', '2026-10-03'],
+  ]
+  for (const [text, expected] of cases) {
+    await writeFile(join(dir, 'check.md'), text)
+    const { dueReview } = await inspectWorkspace(root, new Date('2026-10-01T12:00Z'))
+    assert.deepEqual(dueReview.due, [], text)
+    assert.deepEqual(dueReview.upcoming.map(item => item.dueOn), expected ? [expected] : [], text)
+    assert.equal(dueReview.noSignal, expected ? 0 : 1, text)
+  }
 })
 
 test('dueReview classifies explicit next-review dates and never guesses the rest', async () => {

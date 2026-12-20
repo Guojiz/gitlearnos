@@ -69,9 +69,10 @@ review 与 dashboard projection 组成的有界 typed plan；每条记录都有�
 
 ## 复测就绪读取
 
-`learning_status` 只读，并且会报告学习者接下来应复习的内容。它扫描
-`subjects/*/reviews/*.md` 与 `subjects/*/models/*.md`，按同一行上显式的
-`next review`、`next check` 或等价日期把每个文件分类：
+`learning_status` 只读，并且会报告学习者接下来应复习的内容。在复习记录、解题模型
+和知识缺口中，它读取紧跟在 `下次复习：`、`Next check date:` 等字段后的第一个
+有效 ISO 日期。只有在「下次复习」「下次检查」或对应英文标题下，才识别普通
+的 `日期：` 或 `Date:` 字段。跳过围栏代码块中的示例与无效日期。
 
 - `due`：可解析日期为今天或更早；
 - `upcoming`：可解析日期在未来；

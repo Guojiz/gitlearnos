@@ -82,8 +82,9 @@ function mergeStrategyBlock(existing, id, block) {
   return lines.join('\n').replace(/\n+$/, '\n')
 }
 
-const DUE_MARKER = /next[\s-]*(?:review|check)\b(?![\s-]+reason\b)|review\s*date|review\s+on|due\s*review|date\s+or\s+next\s+handoff|next\s+handoff/i
-const ZH_DUE_FIELD = /^\s*(?:[-*]\s*)?(?:日期或下次接手|下次(?:复习|检查)(?:日期)?)\s*[:：]/
+const DUE_FIELD = /^(?:next(?:\s+|-)(?:review|check)(?:\s+(?:date|on))?|review\s+(?:date|on)|due\s+review|(?:date\s+or\s+)?next\s+handoff)(?:\s*[:：]\s*|\s+)/i
+const ZH_DUE_FIELD = /^(?:日期或下次接手|下次(?:复习|检查)(?:日期)?)\s*[:：]\s*/
+const SECTION_DATE = /^(?:Date|日期)\s*[:：]\s*/i
 const REVIEW_HEADING = /^#{1,6}\s+(?:Next review|Next check|下次复习|下次检查)\s*$/i
 
 const SYSTEM_PROMPT = '## GitLearnOS\nUse gitlearnos.yml as the sole stable configuration and require a learner repository identity. Never write the public template or examples. Answer the immediate request first. learning_status and learning_route are read-only observations. Never claim a file write, Git commit, RAG ingestion or retrieval, scheduled main-agent run, or demonstrated mastery without direct evidence. Git persistence, RAG synchronization, and learner mastery are independent: an unavailable or unverified RAG layer leaves the deployment incomplete but does not revoke an authorized Git learning write. learning_apply is the only composite native write path; learning_record is a compatibility wrapper. Never treat plain text as external verification: a valid machine receipt is historical evidence of a completed external operation, not a current provider-health check. Preview and manual modes never write. Preserve unrelated dirty work, use exact base revisions, one lock and one reversible commit.'
@@ -322,7 +323,7 @@ function todayString(now) {
 }
 
 function parseDateToken(line) {
-  const match = line.match(/\b(\d{4})-(\d{2})-(\d{2})\b/)
+  const match = line.match(/^`?(\d{4})-(\d{2})-(\d{2})\b/)
   if (!match) return null
   const [, year, month, day] = match
   const value = `${year}-${month}-${day}`
@@ -335,11 +336,25 @@ function parseDateToken(line) {
 function findDueMarker(text) {
   if (!text) return null
   let inReview = false
+  let fence = null
   for (const line of text.split(/\r?\n/)) {
-    if (/^#{1,6}\s/.test(line)) inReview = REVIEW_HEADING.test(line)
-    // The model card puts a generic date field under the next-review heading.
-    const sectionDate = inReview && /^\s*(?:[-*]\s*)?(?:Date|日期)\s*[:：]/i.test(line)
-    if ((sectionDate || ZH_DUE_FIELD.test(line) || DUE_MARKER.test(line)) && /\d{4}-\d{2}-\d{2}/.test(line)) return line.trim()
+    const marker = line.trim()
+    if (fence) {
+      if (marker.startsWith(fence) && /^`+$|^~+$/.test(marker)) fence = null
+      continue
+    }
+    fence = marker.match(/^(?:`{3,}|~{3,})/)?.[0]
+    if (fence) continue
+
+    if (/^#{1,6}\s/.test(marker)) {
+      inReview = REVIEW_HEADING.test(marker)
+      continue
+    }
+    const field = marker.replace(/^[-*+]\s+/, '')
+    const label = field.match(DUE_FIELD) ?? field.match(ZH_DUE_FIELD) ?? (inReview && field.match(SECTION_DATE))
+    if (!label) continue
+    const dueOn = parseDateToken(field.slice(label[0].length))
+    if (dueOn) return { marker, dueOn }
   }
   return null
 }
@@ -360,12 +375,12 @@ async function dueReviewState(root, now) {
   for (const target of targets) {
     const text = await safeRead(root, target.path)
     if (text === null) continue
-    const marker = findDueMarker(text)
-    const dueOn = marker ? parseDateToken(marker) : null
-    if (dueOn === null) {
+    const match = findDueMarker(text)
+    if (!match) {
       noSignal += 1
       continue
     }
+    const { marker, dueOn } = match
     const item = { path: target.path, kind: target.kind, dueOn, marker: marker.slice(0, 240) }
     if (dueOn <= today) due.push(item)
     else upcoming.push(item)
